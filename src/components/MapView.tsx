@@ -46,9 +46,32 @@ interface Props {
   focus: MapFocus | null;
   /** True while a live area query is in flight (shows the scanning chip). */
   busy: boolean;
+  /** Historical political borders for the current time, or null while loading. */
+  borders: FeatureCollection | null;
+  /** Show the "Search this area" button (i.e. zoomed in far enough). */
+  canSearch: boolean;
+  /** True while an area search is in flight. */
+  searching: boolean;
+  onSearchArea: () => void;
   onOpenEvent: (event: HistoricalEvent) => void;
   onViewChange: (view: MapViewport) => void;
 }
+
+/** Warm brown for "since" markers — places that existed during the window. */
+const PLACE_COLOR = '#8d6748';
+
+function circleColor(accent: string): unknown {
+  return ['case', ['==', ['get', 'dateType'], 'since'], PLACE_COLOR, accent];
+}
+
+const BORDER_SOURCE = 'historical-borders';
+const BORDER_FILL = 'border-fill';
+const BORDER_LINE = 'border-line';
+const BORDER_LABEL = 'border-label';
+const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] };
+
+/** Basemap layers showing today's political world — hidden in favor of historical borders. */
+const MODERN_POLITICAL_LAYER = /^boundary_|^label_country|^label_state$/;
 
 function toGeoJSON(events: HistoricalEvent[]): FeatureCollection {
   return {
@@ -61,7 +84,18 @@ function toGeoJSON(events: HistoricalEvent[]): FeatureCollection {
   };
 }
 
-export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange }: Props) {
+export function MapView({
+  events,
+  accent,
+  focus,
+  busy,
+  borders,
+  canSearch,
+  searching,
+  onSearchArea,
+  onOpenEvent,
+  onViewChange,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const readyRef = useRef(false);
@@ -71,6 +105,8 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
   openRef.current = onOpenEvent;
   const viewRef = useRef(onViewChange);
   viewRef.current = onViewChange;
+  const bordersRef = useRef(borders);
+  bordersRef.current = borders;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -79,7 +115,11 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
       style: STYLE_URL,
       center: [20, 25],
       zoom: 1.4,
-      attributionControl: { compact: true },
+      attributionControl: {
+        compact: true,
+        customAttribution:
+          'Borders © <a href="https://github.com/aourednik/historical-basemaps">historical-basemaps</a> (approximate)',
+      },
     });
     mapRef.current = map;
     if (import.meta.env.DEV) (window as unknown as { __map?: unknown }).__map = map;
@@ -96,6 +136,60 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
     map.on('style.load', () => {
       map.setProjection({ type: 'globe' });
 
+      // Today's borders and country names are anachronistic for most of the
+      // timeline — replace them with the historical snapshot layers.
+      for (const layer of map.getStyle().layers) {
+        if (MODERN_POLITICAL_LAYER.test(layer.id)) {
+          map.setLayoutProperty(layer.id, 'visibility', 'none');
+        }
+      }
+
+      map.addSource(BORDER_SOURCE, {
+        type: 'geojson',
+        data: bordersRef.current ?? EMPTY_FC,
+      });
+      // Fills and lines slide in beneath the basemap's labels (anchored where
+      // the hidden modern boundaries sat); labels go on top, under event dots.
+      map.addLayer(
+        {
+          id: BORDER_FILL,
+          type: 'fill',
+          source: BORDER_SOURCE,
+          paint: { 'fill-color': ['get', 'fill'], 'fill-opacity': 0.32 },
+        },
+        'boundary_2'
+      );
+      map.addLayer(
+        {
+          id: BORDER_LINE,
+          type: 'line',
+          source: BORDER_SOURCE,
+          paint: {
+            'line-color': 'rgba(90, 85, 75, 0.55)',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 1, 0.5, 6, 1.2],
+          },
+        },
+        'boundary_2'
+      );
+      map.addLayer({
+        id: BORDER_LABEL,
+        type: 'symbol',
+        source: BORDER_SOURCE,
+        filter: ['all', ['has', 'NAME'], ['!=', ['get', 'NAME'], '']],
+        layout: {
+          'text-field': ['get', 'NAME'],
+          'text-font': ['Noto Sans Regular'],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 1, 9, 4, 12, 7, 17],
+          'text-transform': 'uppercase',
+          'text-letter-spacing': 0.08,
+        },
+        paint: {
+          'text-color': '#6d6a60',
+          'text-halo-color': 'rgba(255,255,255,0.85)',
+          'text-halo-width': 1.3,
+        },
+      });
+
       map.addSource(SOURCE_ID, { type: 'geojson', data: toGeoJSON(eventsRef.current) });
       map.addLayer({
         id: CIRCLE_LAYER,
@@ -108,7 +202,7 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
             50, 8,
             200, 13,
           ],
-          'circle-color': accent,
+          'circle-color': circleColor(accent) as never,
           'circle-opacity': 0.85,
           'circle-stroke-width': 1.5,
           'circle-stroke-color': 'rgba(255,255,255,0.9)',
@@ -141,7 +235,9 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
         popup
           .setLngLat((f.geometry as Point).coordinates as [number, number])
           .setHTML(
-            `<strong>${String(p.label).replace(/</g, '&lt;')}</strong><br>${formatYear(p.year)}`
+            `<strong>${String(p.label).replace(/</g, '&lt;')}</strong><br>${
+              p.dateType === 'since' ? 'est. ' : ''
+            }${formatYear(p.year)}`
           )
           .addTo(map);
       });
@@ -185,11 +281,19 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
     source?.setData(toGeoJSON(events));
   }, [events]);
 
+  // Swap in the border snapshot for the current time
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const source = map.getSource(BORDER_SOURCE) as GeoJSONSource | undefined;
+    source?.setData(borders ?? EMPTY_FC);
+  }, [borders]);
+
   // Marker color follows the era theme
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !readyRef.current) return;
-    map.setPaintProperty(CIRCLE_LAYER, 'circle-color', accent);
+    map.setPaintProperty(CIRCLE_LAYER, 'circle-color', circleColor(accent) as never);
   }, [accent]);
 
   // Fly to an era's bounding box when requested
@@ -203,6 +307,11 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
     <div className="map-wrap">
       <div ref={containerRef} className="map-container" />
       {busy && <div className="map-busy">Scanning this area…</div>}
+      {canSearch && (
+        <button className="area-search-btn" onClick={onSearchArea} disabled={searching}>
+          {searching ? 'Searching…' : '🔍 Search this area'}
+        </button>
+      )}
     </div>
   );
 }

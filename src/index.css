@@ -224,6 +224,31 @@ a:hover {
   background: #eaf3ff;
 }
 
+.area-search-btn {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  border-radius: 99px;
+  padding: 6px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.15);
+}
+
+.area-search-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.area-search-btn:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+
 .map-busy {
   position: absolute;
   top: 12px;

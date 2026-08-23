@@ -13,8 +13,10 @@ import { YearView } from './components/YearView';
 import { RecommendedRail } from './components/RecommendedRail';
 import { EraDetail } from './components/EraDetail';
 import { DetailSheet } from './components/DetailSheet';
+import type { FeatureCollection } from 'geojson';
 import { MapView, type MapFocus, type MapViewport } from './components/MapView';
-import { fetchAreaEvents } from './lib/wikidata';
+import { fetchAreaEvents, fetchAreaPlaces } from './lib/wikidata';
+import { fetchBorders } from './lib/borders';
 
 /** Zoom level past which we live-query Wikidata for locally notable events. */
 const LOCAL_ZOOM = 4.5;
@@ -40,6 +42,11 @@ export default function App() {
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
   const areaSeqRef = useRef(0);
+  const [borders, setBorders] = useState<FeatureCollection | null>(null);
+  const borderSnapshotRef = useRef<number | null>(null);
+  const [areaPlaces, setAreaPlaces] = useState<HistoricalEvent[]>([]);
+  const [placesBusy, setPlacesBusy] = useState(false);
+  const placesSeqRef = useRef(0);
   const animRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -73,6 +80,17 @@ export default function App() {
     () => (index && bucket ? index.inRange(bucket.start, bucket.end, 60) : []),
     [index, bucket]
   );
+  // Load the historical border snapshot nearest the current year. The ref
+  // tracks the latest wanted snapshot; every fetch (cached, so cheap) applies
+  // only if it is still the wanted one. On failure the previous borders stay.
+  useEffect(() => {
+    const { snapshotYear, data } = fetchBorders(year);
+    borderSnapshotRef.current = snapshotYear;
+    data.then((fc) => {
+      if (fc && borderSnapshotRef.current === snapshotYear) setBorders(fc);
+    });
+  }, [year]);
+
   // Zoomed in: live-query Wikidata for everything that happened in view,
   // including events far below the baseline dataset's importance cut
   useEffect(() => {
@@ -100,13 +118,46 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [view, bucket]);
 
+  // "Search this area" results are tied to the time window — drop them when
+  // the bucket changes so 100 CE places don't linger into 1969
+  useEffect(() => {
+    setAreaPlaces([]);
+    setPlacesBusy(false);
+    placesSeqRef.current++;
+  }, [bucket?.start, bucket?.end]);
+
+  const searchArea = useCallback(() => {
+    if (!view || !bucket) return;
+    const seq = ++placesSeqRef.current;
+    setPlacesBusy(true);
+    fetchAreaPlaces({
+      west: view.west,
+      south: view.south,
+      east: view.east,
+      north: view.north,
+      startYear: bucket.start,
+      endYear: bucket.end,
+    }).then((places) => {
+      if (placesSeqRef.current === seq) {
+        // Merge with previous searches so panning + re-searching accumulates
+        setAreaPlaces((prev) => {
+          const byId = new Map(prev.map((p) => [p.id, p]));
+          for (const p of places) if (!byId.has(p.id)) byId.set(p.id, p);
+          return [...byId.values()];
+        });
+        setPlacesBusy(false);
+      }
+    });
+  }, [view, bucket]);
+
   const mapEvents = useMemo(() => {
     const located = bucketEvents.filter((ev) => ev.lon !== undefined);
-    if (areaEvents.length === 0) return located;
+    if (areaEvents.length === 0 && areaPlaces.length === 0) return located;
     const byId = new Map(located.map((ev) => [ev.id, ev]));
     for (const ev of areaEvents) if (!byId.has(ev.id)) byId.set(ev.id, ev);
+    for (const ev of areaPlaces) if (!byId.has(ev.id)) byId.set(ev.id, ev);
     return [...byId.values()].sort((a, b) => b.sitelinks - a.sitelinks);
-  }, [bucketEvents, areaEvents]);
+  }, [bucketEvents, areaEvents, areaPlaces]);
 
   // When zoomed in, the side list shows what's in view instead of the world
   const zoomedIn = view !== null && view.zoom >= LOCAL_ZOOM;
@@ -310,6 +361,10 @@ export default function App() {
           accent={ACCENT}
           focus={mapFocus}
           busy={areaBusy}
+          borders={borders}
+          canSearch={zoomedIn}
+          searching={placesBusy}
+          onSearchArea={searchArea}
           onOpenEvent={(ev) => openEvent(ev, null)}
           onViewChange={setView}
         />

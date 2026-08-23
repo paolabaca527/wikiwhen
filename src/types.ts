@@ -6,8 +6,12 @@ export interface HistoricalEvent {
   year: number;
   /** Raw RDF date, e.g. "-0043-03-15" or "1969-07-20" */
   date: string;
-  /** "point" = happened on this date (P585); "start" = began on this date (P580) */
-  dateType: 'point' | 'start';
+  /**
+   * "point" = happened on this date (P585); "start" = began on this date
+   * (P580); "since" = a place/institution founded on this date (P571) that
+   * existed through the viewed time window
+   */
+  dateType: 'point' | 'start' | 'since';
   sitelinks: number;
   /** English Wikipedia article title */
   title: string;

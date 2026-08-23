@@ -63,6 +63,7 @@ export function EventCard({ event, showYear, onOpen }: Props) {
         <div className="event-card-meta">
           {dateLabel && <span className="event-card-date">{dateLabel}</span>}
           {event.dateType === 'start' && <span className="event-card-badge">begins</span>}
+          {event.dateType === 'since' && <span className="event-card-badge">est.</span>}
         </div>
         <h3 className="event-card-title">{event.label}</h3>
         {event.desc && <p className="event-card-desc">{event.desc}</p>}

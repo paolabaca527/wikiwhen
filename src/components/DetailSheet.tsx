@@ -50,7 +50,7 @@ export function DetailSheet({ event, initialSummary, onClose }: Props) {
         )}
         <div className="sheet-body">
           <div className="sheet-date">
-            {event.dateType === 'start' ? 'Began ' : ''}
+            {event.dateType === 'start' ? 'Began ' : event.dateType === 'since' ? 'Established ' : ''}
             {dayMonth ? `${dayMonth}, ` : ''}
             {formatYear(event.year)}
           </div>

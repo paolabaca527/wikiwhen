@@ -70,7 +70,10 @@ interface SparqlBinding {
   [key: string]: { value: string } | undefined;
 }
 
-function parseBindings(bindings: SparqlBinding[]): HistoricalEvent[] {
+function parseBindings(
+  bindings: SparqlBinding[],
+  fixedDateType?: HistoricalEvent['dateType']
+): HistoricalEvent[] {
   const byId = new Map<string, HistoricalEvent>();
   for (const b of bindings) {
     const id = b.item!.value.split('/').pop()!;
@@ -83,7 +86,7 @@ function parseBindings(bindings: SparqlBinding[]): HistoricalEvent[] {
       desc: (b.desc?.value ?? '').slice(0, 200),
       year,
       date: b.date!.value.slice(0, 10),
-      dateType: b.dateType!.value as 'point' | 'start',
+      dateType: fixedDateType ?? (b.dateType!.value as HistoricalEvent['dateType']),
       sitelinks: parseInt(b.s!.value, 10),
       title: b.title!.value,
       lon: Math.round(parseFloat(b.lon!.value) * 1e4) / 1e4,
@@ -91,6 +94,45 @@ function parseBindings(bindings: SparqlBinding[]): HistoricalEvent[] {
     });
   }
   return [...byId.values()];
+}
+
+/**
+ * "Search this area": places in the box that already existed during the time
+ * window — founded (P571) by its end and not dissolved (P576) before its
+ * start. This is what surfaces the Colosseum in 100 CE Rome or the Great
+ * Pyramid at 2500 BCE Giza, Wikipedia-Places style.
+ */
+function buildPlacesQuery({ west, south, east, north, startYear, endYear }: AreaQuery): string {
+  const excluded = EXCLUDED_CLASSES.map((q) => `wd:${q}`).join(' ');
+  const lonFilter =
+    west <= east
+      ? `?lon > ${west} && ?lon < ${east}`
+      : `(?lon > ${west} || ?lon < ${east})`;
+  return `
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?label ?desc ?date ?s ?title ?lat ?lon WHERE {
+  ?item wdt:P625 ?coord .
+  BIND(geof:latitude(?coord) AS ?lat)
+  BIND(geof:longitude(?coord) AS ?lon)
+  FILTER(?lat > ${south} && ?lat < ${north} && (${lonFilter}))
+  ?item wdt:P571 ?date .
+  FILTER(YEAR(?date) <= ${endYear})
+  FILTER NOT EXISTS { ?item wdt:P576 ?dis . FILTER(YEAR(?dis) < ${startYear}) }
+  ?item wikibase:sitelinks ?s .
+  ?article schema:about ?item ;
+           schema:isPartOf <https://en.wikipedia.org/> ;
+           schema:name ?title .
+  ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
+  OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "en") }
+  MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
+}
+ORDER BY DESC(?s)
+LIMIT 300`;
 }
 
 const cache = new Map<string, Promise<HistoricalEvent[]>>();
@@ -101,22 +143,24 @@ function cacheKey(q: AreaQuery): string {
   return [r(q.west), r(q.south), r(q.east), r(q.north), q.startYear, q.endYear].join('|');
 }
 
-/** Fetch events in an area and time window. Cached; returns [] on failure. */
-export function fetchAreaEvents(query: AreaQuery): Promise<HistoricalEvent[]> {
-  const key = cacheKey(query);
+function runCached(
+  key: string,
+  sparql: string,
+  fixedDateType?: HistoricalEvent['dateType']
+): Promise<HistoricalEvent[]> {
   const cached = cache.get(key);
   if (cached) return cached;
 
   const promise = (async () => {
     try {
-      const url = `${ENDPOINT}?query=${encodeURIComponent(buildQuery(query))}`;
+      const url = `${ENDPOINT}?query=${encodeURIComponent(sparql)}`;
       const res = await fetch(url, {
         headers: { Accept: 'application/sparql-results+json' },
         signal: AbortSignal.timeout(30000),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return parseBindings(json.results.bindings);
+      return parseBindings(json.results.bindings, fixedDateType);
     } catch {
       cache.delete(key);
       return [];
@@ -129,4 +173,17 @@ export function fetchAreaEvents(query: AreaQuery): Promise<HistoricalEvent[]> {
   }
   cache.set(key, promise);
   return promise;
+}
+
+/** Fetch events in an area and time window. Cached; returns [] on failure. */
+export function fetchAreaEvents(query: AreaQuery): Promise<HistoricalEvent[]> {
+  return runCached('ev|' + cacheKey(query), buildQuery(query));
+}
+
+/**
+ * Fetch places that existed in the area during the time window ("Search this
+ * area"). Cached; returns [] on failure.
+ */
+export function fetchAreaPlaces(query: AreaQuery): Promise<HistoricalEvent[]> {
+  return runCached('pl|' + cacheKey(query), buildPlacesQuery(query), 'since');
 }
