@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "fetch-data": "node scripts/fetch-events.mjs"
+    "fetch-data": "node scripts/fetch-events.mjs",
+    "fetch-borders": "node scripts/fetch-borders.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.5.0",

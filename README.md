@@ -1,32 +1,45 @@
-# React + TypeScript + Vite
+# WikiWhen
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Travel through all of recorded history on a spinnable globe. Scrub a
+non-linear timeline from 3000 BCE to today, watch political borders redraw,
+and click any pin to read its Wikipedia article. Zoom into a city and hit
+**Search this area** to surface everything that stood there at that moment —
+the Colosseum in 223 CE, the Great Pyramid in 2500 BCE.
 
-Currently, two official plugins are available:
+*Unofficial — powered by [Wikidata](https://www.wikidata.org) and
+[Wikipedia](https://en.wikipedia.org). Not affiliated with the Wikimedia
+Foundation.*
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Running locally
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run fetch-borders   # downloads ~50MB of historical border GeoJSON (once)
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+The events dataset (`public/data/events.json`, committed) can be regenerated
+with `npm run fetch-data` — it pulls ~24k notable events from the
+[QLever](https://qlever.dev/) Wikidata mirror in about a minute.
+
+## How it works
+
+- **Baseline dataset**: events with a point-in-time (P585), start time
+  (P580), or launch date (P619), an English Wikipedia article, and
+  coordinates (P625), ranked by sitelink count.
+- **Live depth**: zoomed past country level, the app queries QLever for all
+  events in the viewport and time window; **Search this area** additionally
+  finds places founded (P571) by then and not yet dissolved (P576).
+- **Borders**: historical snapshots from
+  [historical-basemaps](https://github.com/aourednik/historical-basemaps)
+  (approximate, scholarly best-effort) replace the modern boundaries of the
+  [OpenFreeMap](https://openfreemap.org/) basemap.
+- **Summaries & images**: fetched live from the Wikipedia REST API and cached
+  in localStorage.
+
+## Data licenses
+
+Wikidata data is CC0. Wikipedia article text and images are CC BY-SA (each
+summary links to its source article). Border data: see the
+historical-basemaps repository. Basemap: © OpenMapTiles, © OpenStreetMap
+contributors.
