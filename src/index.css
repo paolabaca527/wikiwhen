@@ -434,6 +434,14 @@ img {
   white-space: nowrap;
 }
 
+.tick:first-child {
+  transform: none;
+}
+
+.tick:last-child {
+  transform: translateX(-100%);
+}
+
 /* ---------- Sheets & overlays ---------- */
 
 .sheet-backdrop {
@@ -616,5 +624,10 @@ img {
 
   .event-grid {
     grid-template-columns: 1fr;
+  }
+
+  /* the "1 CE" tick collides with "3000 BCE" on very narrow screens */
+  .tick:nth-child(2) {
+    display: none;
   }
 }

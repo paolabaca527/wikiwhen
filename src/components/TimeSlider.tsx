@@ -3,7 +3,8 @@ import type { Timescale } from '../lib/timescale';
 import { MAX_YEAR, formatYear } from '../lib/timescale';
 
 const STEPS = 10000;
-const TICK_YEARS = [-3000, -1000, 0, 1000, 1500, 1800, 1900, MAX_YEAR];
+// -2999 astronomical = 3000 BCE
+const TICK_YEARS = [-2999, 0, 1000, 1500, 1900, MAX_YEAR];
 
 interface Props {
   pos: number;
