@@ -77,10 +77,68 @@ img {
   font-size: 13.5px;
 }
 
-.app-main {
+.stage {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+
+.map-container {
+  flex: 1;
+  min-width: 0;
+  background: #0b0d12;
+}
+
+.side-panel {
+  width: 350px;
+  flex-shrink: 0;
   overflow-y: auto;
-  padding: 6px 28px 24px;
+  border-left: 1px solid var(--border);
+  padding: 0 16px 16px;
+  background: hsl(var(--voyage-hue) 28% 8% / 0.85);
+}
+
+.side-panel .event-grid {
+  grid-template-columns: 1fr;
+}
+
+.side-panel .year-view-header {
+  margin: 14px 0 12px;
+}
+
+.side-panel .year-view-header h2 {
+  font-size: 24px;
+}
+
+/* MapLibre chrome, restyled dark */
+.map-popup .maplibregl-popup-content {
+  background: var(--bg-overlay);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.map-popup .maplibregl-popup-tip {
+  border-top-color: var(--border);
+  border-bottom-color: var(--border);
+}
+
+.maplibregl-ctrl-group {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+}
+
+.maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--border);
+}
+
+.maplibregl-ctrl button .maplibregl-ctrl-icon {
+  filter: invert(0.85);
 }
 
 .app-message {
@@ -107,25 +165,29 @@ img {
 
 /* ---------- Recommended rail ---------- */
 
+.recommended {
+  padding: 0 28px;
+}
+
 .recommended-title {
   font-family: var(--serif);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--text-dim);
-  margin: 8px 0 10px;
+  margin: 2px 0 8px;
 }
 
 .era-rail {
   display: flex;
-  gap: 12px;
+  gap: 10px;
   overflow-x: auto;
-  padding-bottom: 12px;
+  padding-bottom: 10px;
   scroll-snap-type: x proximity;
   scrollbar-width: thin;
 }
 
 .era-card {
-  flex: 0 0 200px;
+  flex: 0 0 150px;
   scroll-snap-align: start;
   text-align: left;
   background: var(--bg-raised);
@@ -146,7 +208,7 @@ img {
 }
 
 .era-card-media {
-  height: 92px;
+  height: 58px;
   background: linear-gradient(
     135deg,
     hsl(var(--era-hue, 200) 50% 30%),
@@ -163,12 +225,12 @@ img {
 .era-card-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px 12px;
+  gap: 2px;
+  padding: 7px 10px 9px;
 }
 
 .era-card-range {
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: hsl(var(--era-hue, 200) 60% 70%);
@@ -176,7 +238,7 @@ img {
 
 .era-card-name {
   font-family: var(--serif);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.25;
 }
@@ -609,9 +671,33 @@ img {
 
 /* ---------- Small screens ---------- */
 
+@media (max-width: 760px) {
+  .side-panel {
+    display: none;
+  }
+}
+
+/* Short viewports: let the page scroll instead of crushing the map */
+@media (max-height: 620px) {
+  .app {
+    height: auto;
+    min-height: 100dvh;
+  }
+
+  .stage {
+    min-height: 340px;
+  }
+
+  .time-slider {
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+  }
+}
+
 @media (max-width: 640px) {
   .app-header,
-  .app-main,
+  .recommended,
   .time-slider {
     padding-left: 16px;
     padding-right: 16px;

@@ -56,7 +56,7 @@ PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX schema: <http://schema.org/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?item ?label ?desc ?date ?dateType ?s ?title WHERE {
+SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?coord ?locCoord WHERE {
   { ?item wdt:P585 ?date . BIND("point" AS ?dateType) }
   UNION
   { ?item wdt:P580 ?date . FILTER NOT EXISTS { ?item wdt:P585 [] } BIND("start" AS ?dateType) }
@@ -72,6 +72,8 @@ SELECT ?item ?label ?desc ?date ?dateType ?s ?title WHERE {
            schema:name ?title .
   ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
   OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "en") }
+  OPTIONAL { ?item wdt:P625 ?coord }
+  OPTIONAL { ?item wdt:P276 ?locItem . ?locItem wdt:P625 ?locCoord }
   MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
 }
 ORDER BY DESC(?s)
@@ -104,6 +106,13 @@ function parseYear(dateStr) {
   return m ? parseInt(m[1], 10) : null;
 }
 
+/** Parse a WKT literal like "POINT(1.887778 50.256389)" to [lon, lat]. */
+function parsePoint(wkt) {
+  const m = wkt?.match(/POINT\((-?[\d.]+) (-?[\d.]+)\)/i);
+  if (!m) return null;
+  return [Math.round(parseFloat(m[1]) * 1e4) / 1e4, Math.round(parseFloat(m[2]) * 1e4) / 1e4];
+}
+
 function parseBindings(json, minSitelinks) {
   const events = [];
   for (const b of json.results.bindings) {
@@ -111,6 +120,8 @@ function parseBindings(json, minSitelinks) {
     if (!(sitelinks >= minSitelinks)) continue;
     const year = parseYear(b.date.value);
     if (year === null) continue;
+    // Prefer the event's own coordinate over its location's
+    const point = parsePoint(b.coord?.value) ?? parsePoint(b.locCoord?.value);
     events.push({
       id: b.item.value.split('/').pop(),
       label: b.label.value,
@@ -120,6 +131,8 @@ function parseBindings(json, minSitelinks) {
       dateType: b.dateType.value,
       sitelinks,
       title: b.title.value,
+      lon: point?.[0],
+      lat: point?.[1],
     });
   }
   return events;
@@ -138,9 +151,17 @@ async function main() {
       const events = parseBindings(json, minSitelinks);
       for (const ev of events) {
         const existing = byId.get(ev.id);
-        // Prefer point-in-time over start-time when an item shows up twice
-        if (!existing || (existing.dateType === 'start' && ev.dateType === 'point')) {
+        // Prefer point-in-time over start-time when an item shows up twice;
+        // keep the first coordinate seen (OPTIONAL joins duplicate rows)
+        if (!existing) {
           byId.set(ev.id, ev);
+        } else if (existing.dateType === 'start' && ev.dateType === 'point') {
+          ev.lon ??= existing.lon;
+          ev.lat ??= existing.lat;
+          byId.set(ev.id, ev);
+        } else if (existing.lon === undefined && ev.lon !== undefined) {
+          existing.lon = ev.lon;
+          existing.lat = ev.lat;
         }
       }
       done++;

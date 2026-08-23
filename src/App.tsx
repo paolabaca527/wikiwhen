@@ -13,6 +13,7 @@ import { YearView } from './components/YearView';
 import { RecommendedRail } from './components/RecommendedRail';
 import { EraDetail } from './components/EraDetail';
 import { DetailSheet } from './components/DetailSheet';
+import { MapView, type MapFocus } from './components/MapView';
 
 /** Background hue drifts as you travel: ancient ambers → medieval indigos → modern cyans. */
 function hueFor(pos: number): number {
@@ -44,6 +45,7 @@ export default function App() {
     event: HistoricalEvent;
     summary: WikiSummary | null;
   } | null>(null);
+  const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
   const animRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -77,6 +79,12 @@ export default function App() {
     () => (index && bucket ? index.inRange(bucket.start, bucket.end, 60) : []),
     [index, bucket]
   );
+  const mapEvents = useMemo(
+    () => bucketEvents.filter((ev) => ev.lon !== undefined),
+    [bucketEvents]
+  );
+  // Comma syntax: MapLibre's color parser rejects space-separated hsl()
+  const accent = `hsl(${hueFor(pos).toFixed(1)}, 75%, 65%)`;
 
   // Narrowest era containing the current year, for the chip above the slider
   const currentEra = useMemo(() => {
@@ -187,8 +195,28 @@ export default function App() {
     (era: Era) => {
       setSelectedEra(era);
       animateToYear(Math.round((era.from + era.to) / 2));
+      // Fly the globe to where the era's top events cluster (10th–90th
+      // percentile box, so one far-flung event can't blow up the view)
+      if (index) {
+        const located = index
+          .inRange(era.from, era.to, 60)
+          .filter((ev) => ev.lon !== undefined);
+        if (located.length >= 2) {
+          const lons = located.map((ev) => ev.lon!).sort((a, b) => a - b);
+          const lats = located.map((ev) => ev.lat!).sort((a, b) => a - b);
+          const lo = (arr: number[]) => arr[Math.floor(arr.length * 0.1)];
+          const hi = (arr: number[]) => arr[Math.ceil(arr.length * 0.9) - 1];
+          setMapFocus({
+            bounds: [
+              [lo(lons), lo(lats)],
+              [hi(lons), hi(lats)],
+            ],
+            key: Date.now(),
+          });
+        }
+      }
     },
-    [animateToYear]
+    [animateToYear, index]
   );
 
   if (loadError) {
@@ -222,10 +250,19 @@ export default function App() {
         </p>
       </header>
 
-      <main className="app-main">
-        <RecommendedRail activeEraId={selectedEra?.id ?? currentEra?.id ?? null} onSelectEra={selectEra} />
-        <YearView bucket={bucket} events={bucketEvents} onOpenEvent={openEvent} />
-      </main>
+      <RecommendedRail activeEraId={selectedEra?.id ?? currentEra?.id ?? null} onSelectEra={selectEra} />
+
+      <div className="stage">
+        <MapView
+          events={mapEvents}
+          accent={accent}
+          focus={mapFocus}
+          onOpenEvent={(ev) => openEvent(ev, null)}
+        />
+        <aside className="side-panel">
+          <YearView bucket={bucket} events={bucketEvents} onOpenEvent={openEvent} />
+        </aside>
+      </div>
 
       <TimeSlider
         pos={pos}

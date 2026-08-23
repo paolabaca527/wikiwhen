@@ -11,6 +11,8 @@ export interface HistoricalEvent {
   sitelinks: number;
   /** English Wikipedia article title */
   title: string;
+  lon?: number;
+  lat?: number;
 }
 
 export interface EventsDataset {
