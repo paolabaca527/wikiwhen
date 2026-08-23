@@ -111,7 +111,7 @@ export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange
           'circle-color': accent,
           'circle-opacity': 0.85,
           'circle-stroke-width': 1.5,
-          'circle-stroke-color': 'rgba(20,20,30,0.7)',
+          'circle-stroke-color': 'rgba(255,255,255,0.9)',
         },
       });
       map.addLayer({

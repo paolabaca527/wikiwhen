@@ -19,25 +19,10 @@ import { fetchAreaEvents } from './lib/wikidata';
 /** Zoom level past which we live-query Wikidata for locally notable events. */
 const LOCAL_ZOOM = 4.5;
 
-/** Background hue drifts as you travel: ancient ambers → medieval indigos → modern cyans. */
-function hueFor(pos: number): number {
-  const stops: Array<[number, number]> = [
-    [0, 38],
-    [0.35, 275],
-    [0.7, 225],
-    [1, 192],
-  ];
-  for (let i = 1; i < stops.length; i++) {
-    const [p1, h1] = stops[i];
-    if (pos <= p1) {
-      const [p0, h0] = stops[i - 1];
-      return h0 + ((pos - p0) / (p1 - p0)) * (h1 - h0);
-    }
-  }
-  return 192;
-}
-
 const START_YEAR = 1969;
+
+/** Wikipedia link blue, used for map markers and accents. */
+const ACCENT = '#3366cc';
 
 export default function App() {
   const [dataset, setDataset] = useState<EventsDataset | null>(null);
@@ -50,6 +35,7 @@ export default function App() {
     summary: WikiSummary | null;
   } | null>(null);
   const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
+  const [showRail, setShowRail] = useState(false);
   const [view, setView] = useState<MapViewport | null>(null);
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
@@ -140,8 +126,6 @@ export default function App() {
     return mapEvents.filter(inView);
   }, [zoomedIn, view, bucketEvents, mapEvents]);
 
-  // Comma syntax: MapLibre's color parser rejects space-separated hsl()
-  const accent = `hsl(${hueFor(pos).toFixed(1)}, 75%, 65%)`;
 
   // Narrowest era containing the current year, for the chip above the slider
   const currentEra = useMemo(() => {
@@ -153,10 +137,6 @@ export default function App() {
     }
     return best;
   }, [year]);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty('--voyage-hue', hueFor(pos).toFixed(1));
-  }, [pos]);
 
   const stopAnimation = useCallback(() => {
     if (animRef.current !== null) {
@@ -279,7 +259,7 @@ export default function App() {
   if (loadError) {
     return (
       <div className="app-message">
-        <h1>TimeVoyage</h1>
+        <h1>WikiWhen</h1>
         <p>
           Could not load the events dataset. Generate it first with{' '}
           <code>npm run fetch-data</code>, then reload.
@@ -291,7 +271,7 @@ export default function App() {
   if (!dataset || !index || !timescale || !bucket) {
     return (
       <div className="app-message">
-        <h1>TimeVoyage</h1>
+        <h1>WikiWhen</h1>
         <p>Preparing the timeline…</p>
       </div>
     );
@@ -300,19 +280,34 @@ export default function App() {
   return (
     <div className="app">
       <header className="app-header">
-        <h1 className="app-logo">TimeVoyage</h1>
+        <h1 className="app-logo">WikiWhen</h1>
         <p className="app-tagline">
-          Scrub through {new Intl.NumberFormat().format(dataset.count)} events across all of
-          recorded history
+          {new Intl.NumberFormat().format(dataset.count)} events across recorded history ·
+          unofficial, powered by{' '}
+          <a href="https://www.wikidata.org" target="_blank" rel="noopener noreferrer">
+            Wikidata
+          </a>{' '}
+          &amp;{' '}
+          <a href="https://en.wikipedia.org" target="_blank" rel="noopener noreferrer">
+            Wikipedia
+          </a>
         </p>
+        <button className="rail-toggle" onClick={() => setShowRail((s) => !s)}>
+          Recommended voyages {showRail ? '▴' : '▾'}
+        </button>
       </header>
 
-      <RecommendedRail activeEraId={selectedEra?.id ?? currentEra?.id ?? null} onSelectEra={selectEra} />
+      {showRail && (
+        <RecommendedRail
+          activeEraId={selectedEra?.id ?? currentEra?.id ?? null}
+          onSelectEra={selectEra}
+        />
+      )}
 
       <div className="stage">
         <MapView
           events={mapEvents}
-          accent={accent}
+          accent={ACCENT}
           focus={mapFocus}
           busy={areaBusy}
           onOpenEvent={(ev) => openEvent(ev, null)}
