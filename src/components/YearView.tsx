@@ -6,10 +6,12 @@ import { EventCard } from './EventCard';
 interface Props {
   bucket: Bucket;
   events: HistoricalEvent[];
+  /** Extra note when the list is filtered to the map viewport. */
+  areaNote?: string | null;
   onOpenEvent: (event: HistoricalEvent, summary: WikiSummary | null) => void;
 }
 
-export function YearView({ bucket, events, onOpenEvent }: Props) {
+export function YearView({ bucket, events, areaNote, onOpenEvent }: Props) {
   const rangeNote =
     bucket.gran === 1
       ? null
@@ -24,6 +26,7 @@ export function YearView({ bucket, events, onOpenEvent }: Props) {
           {events.length === 0
             ? 'The record is quiet here — travel on.'
             : `${events.length} recorded ${events.length === 1 ? 'event' : 'events'}`}
+          {areaNote && events.length > 0 && <span> {areaNote}</span>}
         </p>
       </header>
       <div className="event-grid">

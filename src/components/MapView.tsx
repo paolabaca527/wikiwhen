@@ -31,12 +31,23 @@ export interface MapFocus {
   key: number;
 }
 
+export interface MapViewport {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+  zoom: number;
+}
+
 interface Props {
   /** Located events of the current bucket, sorted by importance. */
   events: HistoricalEvent[];
   accent: string;
   focus: MapFocus | null;
+  /** True while a live area query is in flight (shows the scanning chip). */
+  busy: boolean;
   onOpenEvent: (event: HistoricalEvent) => void;
+  onViewChange: (view: MapViewport) => void;
 }
 
 function toGeoJSON(events: HistoricalEvent[]): FeatureCollection {
@@ -50,7 +61,7 @@ function toGeoJSON(events: HistoricalEvent[]): FeatureCollection {
   };
 }
 
-export function MapView({ events, accent, focus, onOpenEvent }: Props) {
+export function MapView({ events, accent, focus, busy, onOpenEvent, onViewChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const readyRef = useRef(false);
@@ -58,6 +69,8 @@ export function MapView({ events, accent, focus, onOpenEvent }: Props) {
   eventsRef.current = events;
   const openRef = useRef(onOpenEvent);
   openRef.current = onOpenEvent;
+  const viewRef = useRef(onViewChange);
+  viewRef.current = onViewChange;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -141,6 +154,19 @@ export function MapView({ events, accent, focus, onOpenEvent }: Props) {
         if (f) openRef.current(f.properties as HistoricalEvent);
       });
 
+      const reportView = () => {
+        const b = map.getBounds();
+        viewRef.current({
+          west: b.getWest(),
+          south: b.getSouth(),
+          east: b.getEast(),
+          north: b.getNorth(),
+          zoom: map.getZoom(),
+        });
+      };
+      map.on('moveend', reportView);
+      reportView();
+
       readyRef.current = true;
     });
 
@@ -173,5 +199,10 @@ export function MapView({ events, accent, focus, onOpenEvent }: Props) {
     map.fitBounds(focus.bounds, { padding: 60, duration: 1600, maxZoom: 5.5 });
   }, [focus]);
 
-  return <div ref={containerRef} className="map-container" />;
+  return (
+    <div className="map-wrap">
+      <div ref={containerRef} className="map-container" />
+      {busy && <div className="map-busy">Scanning this area…</div>}
+    </div>
+  );
 }

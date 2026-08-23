@@ -13,7 +13,11 @@ import { YearView } from './components/YearView';
 import { RecommendedRail } from './components/RecommendedRail';
 import { EraDetail } from './components/EraDetail';
 import { DetailSheet } from './components/DetailSheet';
-import { MapView, type MapFocus } from './components/MapView';
+import { MapView, type MapFocus, type MapViewport } from './components/MapView';
+import { fetchAreaEvents } from './lib/wikidata';
+
+/** Zoom level past which we live-query Wikidata for locally notable events. */
+const LOCAL_ZOOM = 4.5;
 
 /** Background hue drifts as you travel: ancient ambers → medieval indigos → modern cyans. */
 function hueFor(pos: number): number {
@@ -46,6 +50,10 @@ export default function App() {
     summary: WikiSummary | null;
   } | null>(null);
   const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
+  const [view, setView] = useState<MapViewport | null>(null);
+  const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
+  const [areaBusy, setAreaBusy] = useState(false);
+  const areaSeqRef = useRef(0);
   const animRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -79,10 +87,59 @@ export default function App() {
     () => (index && bucket ? index.inRange(bucket.start, bucket.end, 60) : []),
     [index, bucket]
   );
-  const mapEvents = useMemo(
-    () => bucketEvents.filter((ev) => ev.lon !== undefined),
-    [bucketEvents]
-  );
+  // Zoomed in: live-query Wikidata for everything that happened in view,
+  // including events far below the baseline dataset's importance cut
+  useEffect(() => {
+    if (!view || !bucket || view.zoom < LOCAL_ZOOM) {
+      setAreaEvents([]);
+      setAreaBusy(false);
+      return;
+    }
+    const seq = ++areaSeqRef.current;
+    setAreaBusy(true);
+    const timer = setTimeout(async () => {
+      const events = await fetchAreaEvents({
+        west: view.west,
+        south: view.south,
+        east: view.east,
+        north: view.north,
+        startYear: bucket.start,
+        endYear: bucket.end,
+      });
+      if (areaSeqRef.current === seq) {
+        setAreaEvents(events);
+        setAreaBusy(false);
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [view, bucket]);
+
+  const mapEvents = useMemo(() => {
+    const located = bucketEvents.filter((ev) => ev.lon !== undefined);
+    if (areaEvents.length === 0) return located;
+    const byId = new Map(located.map((ev) => [ev.id, ev]));
+    for (const ev of areaEvents) if (!byId.has(ev.id)) byId.set(ev.id, ev);
+    return [...byId.values()].sort((a, b) => b.sitelinks - a.sitelinks);
+  }, [bucketEvents, areaEvents]);
+
+  // When zoomed in, the side list shows what's in view instead of the world
+  const zoomedIn = view !== null && view.zoom >= LOCAL_ZOOM;
+  const listEvents = useMemo(() => {
+    if (!zoomedIn || !view) return bucketEvents;
+    const norm = (x: number) => ((x % 360) + 540) % 360 - 180;
+    const w = norm(view.west);
+    const e = norm(view.east);
+    const wide = view.east - view.west >= 360;
+    const inView = (ev: HistoricalEvent) => {
+      if (ev.lon === undefined || ev.lat === undefined) return false;
+      if (ev.lat < view.south || ev.lat > view.north) return false;
+      if (wide) return true;
+      const l = norm(ev.lon);
+      return w <= e ? l >= w && l <= e : l >= w || l <= e;
+    };
+    return mapEvents.filter(inView);
+  }, [zoomedIn, view, bucketEvents, mapEvents]);
+
   // Comma syntax: MapLibre's color parser rejects space-separated hsl()
   const accent = `hsl(${hueFor(pos).toFixed(1)}, 75%, 65%)`;
 
@@ -257,10 +314,17 @@ export default function App() {
           events={mapEvents}
           accent={accent}
           focus={mapFocus}
+          busy={areaBusy}
           onOpenEvent={(ev) => openEvent(ev, null)}
+          onViewChange={setView}
         />
         <aside className="side-panel">
-          <YearView bucket={bucket} events={bucketEvents} onOpenEvent={openEvent} />
+          <YearView
+            bucket={bucket}
+            events={listEvents}
+            areaNote={zoomedIn ? 'in the area you’re viewing' : null}
+            onOpenEvent={openEvent}
+          />
         </aside>
       </div>
 

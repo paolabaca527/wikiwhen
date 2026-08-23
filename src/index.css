@@ -84,10 +84,31 @@ img {
   border-top: 1px solid var(--border);
 }
 
+.map-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
 .map-container {
   flex: 1;
   min-width: 0;
   background: #0b0d12;
+}
+
+.map-busy {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  background: var(--bg-overlay);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 99px;
+  padding: 5px 14px;
+  font-size: 12px;
+  animation: fade-in 0.2s ease;
 }
 
 .side-panel {
