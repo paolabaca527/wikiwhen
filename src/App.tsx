@@ -20,6 +20,8 @@ import { fetchBorders } from './lib/borders';
 
 /** Zoom level past which we live-query Wikidata for locally notable events. */
 const LOCAL_ZOOM = 4.5;
+/** Zoom level past which "Search this area" covers a sensible-sized box. */
+const SEARCH_ZOOM = 3;
 
 const START_YEAR = 1969;
 
@@ -362,7 +364,7 @@ export default function App() {
           focus={mapFocus}
           busy={areaBusy}
           borders={borders}
-          canSearch={zoomedIn}
+          canSearch={view !== null && view.zoom >= SEARCH_ZOOM}
           searching={placesBusy}
           onSearchArea={searchArea}
           onOpenEvent={(ev) => openEvent(ev, null)}

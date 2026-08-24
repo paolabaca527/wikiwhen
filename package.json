@@ -9,7 +9,10 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "fetch-data": "node scripts/fetch-events.mjs",
-    "fetch-borders": "node scripts/fetch-borders.mjs"
+    "fetch-borders": "node scripts/fetch-borders.mjs",
+    "copy-map-worker": "node scripts/copy-map-worker.mjs",
+    "predev": "node scripts/copy-map-worker.mjs",
+    "prebuild": "node scripts/copy-map-worker.mjs"
   },
   "dependencies": {
     "maplibre-gl": "^6.5.0",

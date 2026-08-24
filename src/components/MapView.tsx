@@ -8,15 +8,17 @@ import {
   type MapLayerMouseEvent,
   setWorkerUrl,
 } from 'maplibre-gl';
-import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection, Point } from 'geojson';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { HistoricalEvent } from '../types';
 import { formatYear } from '../lib/timescale';
 
-// Vite's dep optimizer fails to emit maplibre's worker bundle (404), which
-// silently kills every GeoJSON source. Point maplibre at the real file.
-setWorkerUrl(maplibreWorkerUrl);
+// Point maplibre at the worker copied to public/maplibre/ by
+// scripts/copy-map-worker.mjs. Neither the dev optimizer nor the production
+// build serves the worker next to the shared chunk it imports, so without
+// this the worker 404s on that import and dies — silently killing every
+// GeoJSON and vector layer while the raster basemap still renders.
+setWorkerUrl(`${import.meta.env.BASE_URL}maplibre/maplibre-gl-worker.mjs`);
 
 // OpenFreeMap: free vector tiles, no API key, no rate-limit policy
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
@@ -122,7 +124,10 @@ export function MapView({
       },
     });
     mapRef.current = map;
-    if (import.meta.env.DEV) (window as unknown as { __map?: unknown }).__map = map;
+    // Debug handle: always in dev, and in production with ?debug in the URL
+    if (import.meta.env.DEV || location.search.includes('debug')) {
+      (window as unknown as { __map?: unknown }).__map = map;
+    }
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
     map.addControl(new GlobeControl(), 'top-right');
 
@@ -307,11 +312,18 @@ export function MapView({
     <div className="map-wrap">
       <div ref={containerRef} className="map-container" />
       {busy && <div className="map-busy">Scanning this area…</div>}
-      {canSearch && (
-        <button className="area-search-btn" onClick={onSearchArea} disabled={searching}>
-          {searching ? 'Searching…' : '🔍 Search this area'}
-        </button>
-      )}
+      <button
+        className="area-search-btn"
+        onClick={onSearchArea}
+        disabled={searching || !canSearch}
+        title={
+          canSearch
+            ? 'Find everything that stood here at this time'
+            : 'Zoom in to search a specific area'
+        }
+      >
+        {searching ? 'Searching…' : canSearch ? '🔍 Search this area' : '🔍 Zoom in to search'}
+      </button>
     </div>
   );
 }
