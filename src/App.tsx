@@ -18,6 +18,9 @@ import type { FeatureCollection } from 'geojson';
 import { MapView, type MapFocus, type MapViewport } from './components/MapView';
 import { fetchAreaEvents, fetchAreaPlaces } from './lib/wikidata';
 import { fetchBorders } from './lib/borders';
+import { SearchBox } from './components/SearchBox';
+import { fetchEntityTarget, type SearchHit } from './lib/search';
+import { readUrlState, writeUrlState } from './lib/urlState';
 
 /** Zoom level past which we live-query Wikidata for locally notable events. */
 const LOCAL_ZOOM = 4.5;
@@ -25,6 +28,9 @@ const LOCAL_ZOOM = 4.5;
 const SEARCH_ZOOM = 3;
 
 const START_YEAR = 1969;
+
+/** Read once at startup so the first render already honours a shared link. */
+const INITIAL_URL_STATE = readUrlState();
 
 /** Wikipedia link blue, used for map markers and accents. */
 const ACCENT = '#3366cc';
@@ -41,7 +47,8 @@ export default function App() {
   } | null>(null);
   const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
   const [showRail, setShowRail] = useState(false);
-  const [granMode, setGranMode] = useState<GranularityMode>('auto');
+  const [granMode, setGranMode] = useState<GranularityMode>(INITIAL_URL_STATE.gran ?? 'auto');
+  const [searchBusy, setSearchBusy] = useState(false);
   const [view, setView] = useState<MapViewport | null>(null);
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
@@ -69,9 +76,9 @@ export default function App() {
     [index]
   );
 
-  // Land on the starting year once the timescale exists
+  // Land on the year from the URL, else the default, once the timescale exists
   useEffect(() => {
-    if (timescale) setPos(timescale.yearToPos(START_YEAR));
+    if (timescale) setPos(timescale.yearToPos(INITIAL_URL_STATE.year ?? START_YEAR));
   }, [timescale]);
 
   const year = timescale ? timescale.posToYear(pos) : START_YEAR;
@@ -224,6 +231,91 @@ export default function App() {
     [timescale, stopAnimation]
   );
 
+  /**
+   * One way to move: jump the timeline, the globe, or both. Shared by search,
+   * surprise and the era cards, and marks the move as history-worthy so Back
+   * rewinds to where you were.
+   */
+  const pushNextRef = useRef(false);
+  const travelTo = useCallback(
+    (opts: { year?: number; center?: [number, number]; zoom?: number }) => {
+      // Push the *destination* now rather than letting the debounced writer
+      // catch up mid-flight, so the history entry (and any link copied right
+      // away) points where the traveller is actually going.
+      writeUrlState(
+        {
+          year: opts.year ?? year,
+          gran: granMode,
+          zoom: opts.zoom ?? view?.zoom,
+          lat: opts.center ? opts.center[1] : view?.lat,
+          lon: opts.center ? opts.center[0] : view?.lon,
+        },
+        true
+      );
+      if (opts.year !== undefined) animateToYear(opts.year);
+      if (opts.center) {
+        setMapFocus({ kind: 'point', center: opts.center, zoom: opts.zoom ?? 5, key: Date.now() });
+      }
+    },
+    [animateToYear, year, granMode, view]
+  );
+
+  // Keep the URL in step with the journey, so any moment is a shareable link.
+  // Debounced, and scrubbing replaces rather than pushes so dragging the
+  // slider doesn't bury the Back button under hundreds of entries.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      writeUrlState(
+        { year, gran: granMode, zoom: view?.zoom, lat: view?.lat, lon: view?.lon },
+        pushNextRef.current
+      );
+      pushNextRef.current = false;
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [year, granMode, view]);
+
+  // Back/forward restores an earlier point in the journey
+  useEffect(() => {
+    const onPop = () => {
+      const state = readUrlState();
+      if (state.gran !== undefined) setGranMode(state.gran);
+      if (state.year !== undefined && timescale) setPos(timescale.yearToPos(state.year));
+      if (state.zoom !== undefined && state.lat !== undefined && state.lon !== undefined) {
+        setMapFocus({
+          kind: 'point',
+          center: [state.lon, state.lat],
+          zoom: state.zoom,
+          key: Date.now(),
+        });
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [timescale]);
+
+  const pickSearchHit = useCallback(
+    async (hit: SearchHit) => {
+      setSearchBusy(true);
+      const target = await fetchEntityTarget(hit.id);
+      setSearchBusy(false);
+      if (!target) return;
+      const center: [number, number] | undefined =
+        target.lon !== undefined && target.lat !== undefined ? [target.lon, target.lat] : undefined;
+      // A place keeps the current year; a dated event also travels in time
+      travelTo({ year: target.year, center, zoom: 6 });
+    },
+    [travelTo]
+  );
+
+  /** Drop the traveller somewhere notable and mapped, at random. */
+  const surpriseMe = useCallback(() => {
+    if (!dataset) return;
+    const pool = dataset.events.filter((ev) => ev.lon !== undefined && ev.sitelinks >= 20);
+    if (pool.length === 0) return;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    travelTo({ year: pick.year, center: [pick.lon!, pick.lat!], zoom: 5 });
+  }, [dataset, travelTo]);
+
   const handleScrub = useCallback(
     (p: number) => {
       stopAnimation();
@@ -286,6 +378,7 @@ export default function App() {
   const selectEra = useCallback(
     (era: Era) => {
       setSelectedEra(era);
+      pushNextRef.current = true;
       animateToYear(Math.round((era.from + era.to) / 2));
       // Fly the globe to where the era's top events cluster (10th–90th
       // percentile box, so one far-flung event can't blow up the view)
@@ -299,6 +392,7 @@ export default function App() {
           const lo = (arr: number[]) => arr[Math.floor(arr.length * 0.1)];
           const hi = (arr: number[]) => arr[Math.ceil(arr.length * 0.9) - 1];
           setMapFocus({
+            kind: 'bounds',
             bounds: [
               [lo(lons), lo(lats)],
               [hi(lons), hi(lats)],
@@ -347,6 +441,8 @@ export default function App() {
             Wikipedia
           </a>
         </p>
+        <SearchBox onPick={pickSearchHit} busy={searchBusy} />
+
         <button className="rail-toggle" onClick={() => setShowRail((s) => !s)}>
           Recommended eras {showRail ? '▴' : '▾'}
         </button>
@@ -366,6 +462,13 @@ export default function App() {
           focus={mapFocus}
           busy={areaBusy}
           borders={borders}
+          initialView={
+            INITIAL_URL_STATE.zoom !== undefined &&
+            INITIAL_URL_STATE.lat !== undefined &&
+            INITIAL_URL_STATE.lon !== undefined
+              ? { zoom: INITIAL_URL_STATE.zoom, lat: INITIAL_URL_STATE.lat, lon: INITIAL_URL_STATE.lon }
+              : null
+          }
           canSearch={view !== null && view.zoom >= SEARCH_ZOOM}
           searching={placesBusy}
           onSearchArea={searchArea}
@@ -392,6 +495,7 @@ export default function App() {
         onGranModeChange={setGranMode}
         onScrub={handleScrub}
         onTogglePlay={() => setPlaying((p) => !p)}
+        onSurprise={surpriseMe}
         onStep={step}
       />
 

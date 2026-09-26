@@ -23,6 +23,7 @@ interface Props {
   onGranModeChange: (mode: GranularityMode) => void;
   onScrub: (pos: number) => void;
   onTogglePlay: () => void;
+  onSurprise: () => void;
   onStep: (direction: -1 | 1) => void;
 }
 
@@ -36,6 +37,7 @@ export function TimeSlider({
   onGranModeChange,
   onScrub,
   onTogglePlay,
+  onSurprise,
   onStep,
 }: Props) {
   const sparkline = useMemo(() => {
@@ -70,6 +72,14 @@ export function TimeSlider({
           title={playing ? 'Pause voyage' : 'Voyage forward through time'}
         >
           {playing ? '❚❚' : '▶'}
+        </button>
+        <button
+          className="voyage-btn"
+          onClick={onSurprise}
+          aria-label="Surprise me"
+          title="Take me somewhere remarkable"
+        >
+          🎲
         </button>
         <div className="time-slider-year" aria-live="polite">
           {formatYear(year)}

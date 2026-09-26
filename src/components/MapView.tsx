@@ -28,10 +28,10 @@ const LABEL_LAYER = 'event-labels';
 /** How many of the bucket's top events get a text label on the map. */
 const LABELED_COUNT = 12;
 
-export interface MapFocus {
-  bounds: [[number, number], [number, number]];
-  key: number;
-}
+/** A requested camera move: either fit a box, or fly to a point. */
+export type MapFocus =
+  | { kind: 'bounds'; bounds: [[number, number], [number, number]]; key: number }
+  | { kind: 'point'; center: [number, number]; zoom: number; key: number };
 
 export interface MapViewport {
   west: number;
@@ -39,6 +39,9 @@ export interface MapViewport {
   east: number;
   north: number;
   zoom: number;
+  /** Camera centre, for the URL hash. */
+  lat: number;
+  lon: number;
 }
 
 interface Props {
@@ -50,6 +53,8 @@ interface Props {
   busy: boolean;
   /** Historical political borders for the current time, or null while loading. */
   borders: FeatureCollection | null;
+  /** Camera position restored from the URL on first load, if any. */
+  initialView?: { zoom: number; lat: number; lon: number } | null;
   /** Show the "Search this area" button (i.e. zoomed in far enough). */
   canSearch: boolean;
   /** True while an area search is in flight. */
@@ -92,6 +97,7 @@ export function MapView({
   focus,
   busy,
   borders,
+  initialView,
   canSearch,
   searching,
   onSearchArea,
@@ -115,8 +121,8 @@ export function MapView({
     const map = new MapLibreMap({
       container: containerRef.current,
       style: STYLE_URL,
-      center: [20, 25],
-      zoom: 1.4,
+      center: initialView ? [initialView.lon, initialView.lat] : [20, 25],
+      zoom: initialView ? initialView.zoom : 1.4,
       attributionControl: {
         compact: true,
         customAttribution:
@@ -257,12 +263,15 @@ export function MapView({
 
       const reportView = () => {
         const b = map.getBounds();
+        const c = map.getCenter();
         viewRef.current({
           west: b.getWest(),
           south: b.getSouth(),
           east: b.getEast(),
           north: b.getNorth(),
           zoom: map.getZoom(),
+          lat: c.lat,
+          lon: c.lng,
         });
       };
       map.on('moveend', reportView);
@@ -301,11 +310,15 @@ export function MapView({
     map.setPaintProperty(CIRCLE_LAYER, 'circle-color', circleColor(accent) as never);
   }, [accent]);
 
-  // Fly to an era's bounding box when requested
+  // Move the camera when a jump is requested (era, search, surprise)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !focus) return;
-    map.fitBounds(focus.bounds, { padding: 60, duration: 1600, maxZoom: 5.5 });
+    if (focus.kind === 'bounds') {
+      map.fitBounds(focus.bounds, { padding: 60, duration: 1600, maxZoom: 5.5 });
+    } else {
+      map.flyTo({ center: focus.center, zoom: focus.zoom, duration: 1600 });
+    }
   }, [focus]);
 
   return (
