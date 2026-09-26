@@ -21,6 +21,8 @@ import { fetchBorders } from './lib/borders';
 import { SearchBox } from './components/SearchBox';
 import { fetchEntityTarget, type SearchHit } from './lib/search';
 import { readUrlState, writeUrlState } from './lib/urlState';
+import { CategoryFilter } from './components/CategoryFilter';
+import type { CategoryId } from './data/categories';
 
 /** Zoom level past which we live-query Wikidata for locally notable events. */
 const LOCAL_ZOOM = 4.5;
@@ -49,6 +51,8 @@ export default function App() {
   const [showRail, setShowRail] = useState(false);
   const [granMode, setGranMode] = useState<GranularityMode>(INITIAL_URL_STATE.gran ?? 'auto');
   const [searchBusy, setSearchBusy] = useState(false);
+  // null = no filter at all, which is different from "every chip ticked"
+  const [activeCats, setActiveCats] = useState<Set<CategoryId> | null>(null);
   const [view, setView] = useState<MapViewport | null>(null);
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
@@ -170,6 +174,22 @@ export default function App() {
     return [...byId.values()].sort((a, b) => b.sitelinks - a.sitelinks);
   }, [bucketEvents, areaEvents, areaPlaces]);
 
+  const catFilter = useCallback(
+    (ev: HistoricalEvent) => activeCats === null || activeCats.has(ev.cat ?? 'other'),
+    [activeCats]
+  );
+
+  const toggleCat = useCallback((id: CategoryId) => {
+    setActiveCats((prev) => {
+      // First click narrows to just that category; later clicks add/remove
+      if (prev === null) return new Set([id]);
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size === 0 ? null : next;
+    });
+  }, []);
+
   // When zoomed in, the side list shows what's in view instead of the world
   const zoomedIn = view !== null && view.zoom >= LOCAL_ZOOM;
   const listEvents = useMemo(() => {
@@ -187,6 +207,20 @@ export default function App() {
     };
     return mapEvents.filter(inView);
   }, [zoomedIn, view, bucketEvents, mapEvents]);
+
+  // Category counts reflect what is on screen before filtering, so the chips
+  // show what you would get back by switching one on
+  const catCounts = useMemo(() => {
+    const counts = new Map<CategoryId, number>();
+    for (const ev of listEvents) {
+      const id = ev.cat ?? 'other';
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }, [listEvents]);
+
+  const shownMapEvents = useMemo(() => mapEvents.filter(catFilter), [mapEvents, catFilter]);
+  const shownListEvents = useMemo(() => listEvents.filter(catFilter), [listEvents, catFilter]);
 
 
   // Narrowest era containing the current year, for the chip above the slider
@@ -457,7 +491,7 @@ export default function App() {
 
       <div className="stage">
         <MapView
-          events={mapEvents}
+          events={shownMapEvents}
           accent={ACCENT}
           focus={mapFocus}
           busy={areaBusy}
@@ -476,9 +510,15 @@ export default function App() {
           onViewChange={setView}
         />
         <aside className="side-panel">
+          <CategoryFilter
+            active={activeCats}
+            counts={catCounts}
+            onToggle={toggleCat}
+            onClear={() => setActiveCats(null)}
+          />
           <YearView
             bucket={bucket}
-            events={listEvents}
+            events={shownListEvents}
             areaNote={zoomedIn ? 'in the area you’re viewing' : null}
             onOpenEvent={openEvent}
           />

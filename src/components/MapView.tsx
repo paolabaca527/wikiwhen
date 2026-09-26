@@ -13,6 +13,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { HistoricalEvent } from '../types';
 import { formatYear } from '../lib/timescale';
 import { fetchSummary } from '../lib/wikipedia';
+import { CATEGORIES, CATEGORY_COLOR } from '../data/categories';
 
 // Point maplibre at the worker copied to public/maplibre/ by
 // scripts/copy-map-worker.mjs. Neither the dev optimizer nor the production
@@ -72,8 +73,15 @@ interface Props {
 /** Warm brown for "since" markers — places that existed during the window. */
 const PLACE_COLOR = '#8d6748';
 
+/**
+ * Places keep their own colour; events take their category's, falling back to
+ * the accent when an event predates the categorised dataset.
+ */
 function circleColor(accent: string): unknown {
-  return ['case', ['==', ['get', 'dateType'], 'since'], PLACE_COLOR, accent];
+  const byCat: unknown[] = ['match', ['get', 'cat']];
+  for (const cat of CATEGORIES) byCat.push(cat.id, CATEGORY_COLOR[cat.id]);
+  byCat.push(accent);
+  return ['case', ['==', ['get', 'dateType'], 'since'], PLACE_COLOR, byCat];
 }
 
 const BORDER_SOURCE = 'historical-borders';

@@ -1,3 +1,5 @@
+import type { CategoryId } from './data/categories';
+
 export interface HistoricalEvent {
   id: string;
   label: string;
@@ -17,6 +19,8 @@ export interface HistoricalEvent {
   title: string;
   lon?: number;
   lat?: number;
+  /** Coarse bucket for filtering and pin colour. */
+  cat?: CategoryId;
 }
 
 export interface EventsDataset {

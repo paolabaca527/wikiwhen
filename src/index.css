@@ -396,6 +396,65 @@ a:hover {
   overflow: hidden;
 }
 
+/* ---------- Category chips ---------- */
+
+.cat-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 12px 0 2px;
+  position: sticky;
+  top: 0;
+  background: var(--bg-raised);
+  z-index: 2;
+}
+
+.cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  color: var(--text-dim);
+  background: var(--bg);
+  opacity: 0.55;
+}
+
+.cat-chip.on {
+  opacity: 1;
+  color: var(--text);
+  border-color: var(--cat-color);
+}
+
+.cat-chip:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.cat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cat-color);
+}
+
+.cat-count {
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.cat-clear {
+  font-size: 11.5px;
+  color: var(--accent);
+  padding: 3px 6px;
+}
+
+.cat-clear:hover {
+  text-decoration: underline;
+}
+
 /* ---------- Year view ---------- */
 
 .year-view-header {

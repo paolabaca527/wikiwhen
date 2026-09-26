@@ -1,4 +1,5 @@
 import type { HistoricalEvent } from '../types';
+import { categorize, JUNK_CLASS_PATTERN } from '../data/categories';
 
 /**
  * Live viewport queries against the QLever Wikidata mirror: when the user
@@ -40,7 +41,7 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX schema: <http://schema.org/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?lat ?lon WHERE {
+SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?lat ?lon ?clsLabel WHERE {
   { ?item wdt:P585 ?date . BIND("point" AS ?dateType) }
   UNION
   { ?item wdt:P580 ?date . FILTER NOT EXISTS { ?item wdt:P585 [] } BIND("start" AS ?dateType) }
@@ -55,6 +56,7 @@ SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?lat ?lon WHERE {
            schema:name ?title .
   ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
   OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "en") }
+  OPTIONAL { ?item wdt:P31 ?cls . ?cls rdfs:label ?clsLabel . FILTER(LANG(?clsLabel) = "en") }
   MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
 }
 ORDER BY DESC(?s)
@@ -77,7 +79,14 @@ function parseBindings(
   const byId = new Map<string, HistoricalEvent>();
   for (const b of bindings) {
     const id = b.item!.value.split('/').pop()!;
-    if (byId.has(id)) continue;
+    const clsLabel = b.clsLabel?.value;
+    if (clsLabel && JUNK_CLASS_PATTERN.test(clsLabel.toLowerCase())) continue;
+    const existing = byId.get(id);
+    if (existing) {
+      // P31 repeats a row per class; a specific category beats "other"
+      if (existing.cat === 'other') existing.cat = categorize(clsLabel);
+      continue;
+    }
     const year = parseYear(b.date!.value);
     if (year === null) continue;
     byId.set(id, {
@@ -89,6 +98,7 @@ function parseBindings(
       dateType: fixedDateType ?? (b.dateType!.value as HistoricalEvent['dateType']),
       sitelinks: parseInt(b.s!.value, 10),
       title: b.title!.value,
+      cat: categorize(clsLabel),
       lon: Math.round(parseFloat(b.lon!.value) * 1e4) / 1e4,
       lat: Math.round(parseFloat(b.lat!.value) * 1e4) / 1e4,
     });
@@ -115,7 +125,7 @@ PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX schema: <http://schema.org/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?item ?label ?desc ?date ?s ?title ?lat ?lon WHERE {
+SELECT ?item ?label ?desc ?date ?s ?title ?lat ?lon ?clsLabel WHERE {
   ?item wdt:P625 ?coord .
   BIND(geof:latitude(?coord) AS ?lat)
   BIND(geof:longitude(?coord) AS ?lon)
@@ -129,6 +139,7 @@ SELECT ?item ?label ?desc ?date ?s ?title ?lat ?lon WHERE {
            schema:name ?title .
   ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
   OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "en") }
+  OPTIONAL { ?item wdt:P31 ?cls . ?cls rdfs:label ?clsLabel . FILTER(LANG(?clsLabel) = "en") }
   MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
 }
 ORDER BY DESC(?s)

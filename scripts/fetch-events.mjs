@@ -16,6 +16,8 @@
  * matching the RDF dates the endpoint returns.
  */
 
+import { categorize, JUNK_CLASS_PATTERN } from '../src/data/categories.ts';
+
 const ENDPOINT = 'https://qlever.dev/api/wikidata';
 const USER_AGENT = 'TimeVoyagePrototype/0.1 (paolabaca527@gmail.com)';
 const OUT_PATH = new URL('../public/data/events.json', import.meta.url);
@@ -56,7 +58,7 @@ PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX wikibase: <http://wikiba.se/ontology#>
 PREFIX schema: <http://schema.org/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?coord ?locCoord WHERE {
+SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?coord ?locCoord ?clsLabel WHERE {
   { ?item wdt:P585 ?date . BIND("point" AS ?dateType) }
   UNION
   { ?item wdt:P580 ?date . FILTER NOT EXISTS { ?item wdt:P585 [] } BIND("start" AS ?dateType) }
@@ -74,6 +76,7 @@ SELECT ?item ?label ?desc ?date ?dateType ?s ?title ?coord ?locCoord WHERE {
   OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "en") }
   OPTIONAL { ?item wdt:P625 ?coord }
   OPTIONAL { ?item wdt:P276 ?locItem . ?locItem wdt:P625 ?locCoord }
+  OPTIONAL { ?item wdt:P31 ?cls . ?cls rdfs:label ?clsLabel . FILTER(LANG(?clsLabel) = "en") }
   MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
 }
 ORDER BY DESC(?s)
@@ -120,6 +123,9 @@ function parseBindings(json, minSitelinks) {
     if (!(sitelinks >= minSitelinks)) continue;
     const year = parseYear(b.date.value);
     if (year === null) continue;
+    // Wikimedia's own list/category pages are not history — drop them
+    const clsLabel = b.clsLabel?.value;
+    if (clsLabel && JUNK_CLASS_PATTERN.test(clsLabel.toLowerCase())) continue;
     // Prefer the event's own coordinate over its location's
     const point = parsePoint(b.coord?.value) ?? parsePoint(b.locCoord?.value);
     events.push({
@@ -131,6 +137,7 @@ function parseBindings(json, minSitelinks) {
       dateType: b.dateType.value,
       sitelinks,
       title: b.title.value,
+      cat: categorize(clsLabel),
       lon: point?.[0],
       lat: point?.[1],
     });
@@ -159,9 +166,13 @@ async function main() {
           ev.lon ??= existing.lon;
           ev.lat ??= existing.lat;
           byId.set(ev.id, ev);
-        } else if (existing.lon === undefined && ev.lon !== undefined) {
-          existing.lon = ev.lon;
-          existing.lat = ev.lat;
+        } else {
+          if (existing.lon === undefined && ev.lon !== undefined) {
+            existing.lon = ev.lon;
+            existing.lat = ev.lat;
+          }
+          // P31 rows repeat per class; a specific category beats "other"
+          if (existing.cat === 'other' && ev.cat !== 'other') existing.cat = ev.cat;
         }
       }
       done++;
@@ -201,6 +212,13 @@ async function main() {
     const c = Math.floor(ev.year / 100) * 100;
     perCentury.set(c, (perCentury.get(c) ?? 0) + 1);
   }
+  const perCat = new Map();
+  for (const ev of events) perCat.set(ev.cat, (perCat.get(ev.cat) ?? 0) + 1);
+  console.log('\nEvents per category:');
+  for (const [c, n] of [...perCat.entries()].sort((a, b) => b[1] - a[1])) {
+    console.log(`  ${c}: ${n}`);
+  }
+
   const centuries = [...perCentury.entries()].sort((a, b) => a[0] - b[0]);
   console.log('\nEvents per century:');
   for (const [c, n] of centuries) console.log(`  ${c}: ${n}`);

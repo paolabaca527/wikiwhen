@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "fetch-data": "node scripts/fetch-events.mjs",
+    "fetch-data": "node --experimental-strip-types scripts/fetch-events.mjs",
     "fetch-borders": "node scripts/fetch-borders.mjs",
     "copy-map-worker": "node scripts/copy-map-worker.mjs",
     "predev": "node scripts/copy-map-worker.mjs",
