@@ -44,7 +44,7 @@ function EraCard({ era, active, onSelect }: { era: Era; active: boolean; onSelec
 export function RecommendedRail({ activeEraId, onSelectEra }: Props) {
   return (
     <section className="recommended">
-      <h2 className="recommended-title">Recommended voyages</h2>
+      <h2 className="recommended-title">Recommended eras</h2>
       <div className="era-rail">
         {ERAS.map((era) => (
           <EraCard

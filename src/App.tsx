@@ -348,7 +348,7 @@ export default function App() {
           </a>
         </p>
         <button className="rail-toggle" onClick={() => setShowRail((s) => !s)}>
-          Recommended voyages {showRail ? '▴' : '▾'}
+          Recommended eras {showRail ? '▴' : '▾'}
         </button>
       </header>
 
