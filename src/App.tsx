@@ -7,6 +7,7 @@ import {
   MIN_YEAR,
   bucketFor,
   buildTimescale,
+  type GranularityMode,
 } from './lib/timescale';
 import { TimeSlider } from './components/TimeSlider';
 import { YearView } from './components/YearView';
@@ -40,6 +41,7 @@ export default function App() {
   } | null>(null);
   const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
   const [showRail, setShowRail] = useState(false);
+  const [granMode, setGranMode] = useState<GranularityMode>('auto');
   const [view, setView] = useState<MapViewport | null>(null);
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
@@ -75,8 +77,8 @@ export default function App() {
   const year = timescale ? timescale.posToYear(pos) : START_YEAR;
 
   const bucket = useMemo(
-    () => (index ? bucketFor(year, index.countInRange) : null),
-    [index, year]
+    () => (index ? bucketFor(year, index.countInRange, granMode) : null),
+    [index, year, granMode]
   );
   const bucketEvents = useMemo(
     () => (index && bucket ? index.inRange(bucket.start, bucket.end, 60) : []),
@@ -386,6 +388,8 @@ export default function App() {
         eraName={currentEra?.name ?? null}
         playing={playing}
         timescale={timescale}
+        granMode={granMode}
+        onGranModeChange={setGranMode}
         onScrub={handleScrub}
         onTogglePlay={() => setPlaying((p) => !p)}
         onStep={step}

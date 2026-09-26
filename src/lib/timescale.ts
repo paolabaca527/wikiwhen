@@ -102,19 +102,35 @@ export interface Bucket {
 
 const MIN_BUCKET_EVENTS = 5;
 
+/** What the slider steps by: a fixed span, or density-driven "auto". */
+export type GranularityMode = 'auto' | Granularity;
+
+/** The bucket of `gran` years containing `year`. */
+export function bucketAt(year: number, gran: Granularity): Bucket {
+  if (gran === 1) return { start: year, end: year, gran, label: formatYear(year) };
+  const start = Math.floor(year / gran) * gran;
+  return { start, end: start + gran - 1, gran, label: bucketLabel(start, gran) };
+}
+
 /**
- * Adaptive bucketing: single year when dense enough, else decade, else century.
+ * The time window shown for a given year. In "auto" mode it widens from a
+ * single year to a decade to a century until it holds enough events, so
+ * sparse antiquity still has something to show; a fixed mode always uses
+ * that span.
  */
-export function bucketFor(year: number, countInRange: (a: number, b: number) => number): Bucket {
-  if (countInRange(year, year) >= MIN_BUCKET_EVENTS) {
-    return { start: year, end: year, gran: 1, label: formatYear(year) };
+export function bucketFor(
+  year: number,
+  countInRange: (a: number, b: number) => number,
+  mode: GranularityMode = 'auto'
+): Bucket {
+  if (mode !== 'auto') return bucketAt(year, mode);
+  for (const gran of [1, 10, 100] as const) {
+    const bucket = bucketAt(year, gran);
+    if (gran === 100 || countInRange(bucket.start, bucket.end) >= MIN_BUCKET_EVENTS) {
+      return bucket;
+    }
   }
-  const d = Math.floor(year / 10) * 10;
-  if (countInRange(d, d + 9) >= MIN_BUCKET_EVENTS) {
-    return { start: d, end: d + 9, gran: 10, label: bucketLabel(d, 10) };
-  }
-  const c = Math.floor(year / 100) * 100;
-  return { start: c, end: c + 99, gran: 100, label: bucketLabel(c, 100) };
+  return bucketAt(year, 100);
 }
 
 function bucketLabel(start: number, gran: 10 | 100): string {

@@ -1,10 +1,17 @@
 import { useMemo } from 'react';
-import type { Timescale } from '../lib/timescale';
+import type { GranularityMode, Timescale } from '../lib/timescale';
 import { MAX_YEAR, formatYear } from '../lib/timescale';
 
 const STEPS = 10000;
 // -2999 astronomical = 3000 BCE
 const TICK_YEARS = [-2999, 0, 1000, 1500, 1900, MAX_YEAR];
+
+const GRAN_OPTIONS: Array<{ mode: GranularityMode; label: string; title: string }> = [
+  { mode: 'auto', label: 'Auto', title: 'Widen the window automatically when history is sparse' },
+  { mode: 1, label: 'Year', title: 'Show one year at a time' },
+  { mode: 10, label: 'Decade', title: 'Show one decade at a time' },
+  { mode: 100, label: 'Century', title: 'Show one century at a time' },
+];
 
 interface Props {
   pos: number;
@@ -12,12 +19,25 @@ interface Props {
   eraName: string | null;
   playing: boolean;
   timescale: Timescale;
+  granMode: GranularityMode;
+  onGranModeChange: (mode: GranularityMode) => void;
   onScrub: (pos: number) => void;
   onTogglePlay: () => void;
   onStep: (direction: -1 | 1) => void;
 }
 
-export function TimeSlider({ pos, year, eraName, playing, timescale, onScrub, onTogglePlay, onStep }: Props) {
+export function TimeSlider({
+  pos,
+  year,
+  eraName,
+  playing,
+  timescale,
+  granMode,
+  onGranModeChange,
+  onScrub,
+  onTogglePlay,
+  onStep,
+}: Props) {
   const sparkline = useMemo(() => {
     const n = 240;
     const points: string[] = [`0,40`];
@@ -55,6 +75,20 @@ export function TimeSlider({ pos, year, eraName, playing, timescale, onScrub, on
           {formatYear(year)}
         </div>
         {eraName && <div className="era-chip">{eraName}</div>}
+        <div className="gran-control" role="group" aria-label="Time step">
+          {GRAN_OPTIONS.map((opt) => (
+            <button
+              key={String(opt.mode)}
+              className={opt.mode === granMode ? 'active' : undefined}
+              aria-pressed={opt.mode === granMode}
+              title={opt.title}
+              onClick={() => onGranModeChange(opt.mode)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
         <div className="time-slider-steppers">
           <button onClick={() => onStep(-1)} aria-label="Step back in time">←</button>
           <button onClick={() => onStep(1)} aria-label="Step forward in time">→</button>
