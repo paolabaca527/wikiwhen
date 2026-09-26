@@ -23,6 +23,8 @@ import { fetchEntityTarget, type SearchHit } from './lib/search';
 import { readUrlState, writeUrlState } from './lib/urlState';
 import { CategoryFilter } from './components/CategoryFilter';
 import type { CategoryId } from './data/categories';
+import { BottomSheet } from './components/BottomSheet';
+import { OnThisDay } from './components/OnThisDay';
 
 /** Zoom level past which we live-query Wikidata for locally notable events. */
 const LOCAL_ZOOM = 4.5;
@@ -53,6 +55,7 @@ export default function App() {
   const [searchBusy, setSearchBusy] = useState(false);
   // null = no filter at all, which is different from "every chip ticked"
   const [activeCats, setActiveCats] = useState<Set<CategoryId> | null>(null);
+  const [showOnThisDay, setShowOnThisDay] = useState(false);
   const [view, setView] = useState<MapViewport | null>(null);
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
@@ -460,6 +463,23 @@ export default function App() {
     );
   }
 
+  const panelContents = (
+    <>
+      <CategoryFilter
+        active={activeCats}
+        counts={catCounts}
+        onToggle={toggleCat}
+        onClear={() => setActiveCats(null)}
+      />
+      <YearView
+        bucket={bucket}
+        events={shownListEvents}
+        areaNote={zoomedIn ? 'in the area you’re viewing' : null}
+        onOpenEvent={openEvent}
+      />
+    </>
+  );
+
   return (
     <div className="app">
       <header className="app-header">
@@ -476,6 +496,10 @@ export default function App() {
           </a>
         </p>
         <SearchBox onPick={pickSearchHit} busy={searchBusy} />
+
+        <button className="rail-toggle" onClick={() => setShowOnThisDay(true)}>
+          On this day
+        </button>
 
         <button className="rail-toggle" onClick={() => setShowRail((s) => !s)}>
           Recommended eras {showRail ? '▴' : '▾'}
@@ -509,20 +533,15 @@ export default function App() {
           onOpenEvent={(ev) => openEvent(ev, null)}
           onViewChange={setView}
         />
-        <aside className="side-panel">
-          <CategoryFilter
-            active={activeCats}
-            counts={catCounts}
-            onToggle={toggleCat}
-            onClear={() => setActiveCats(null)}
-          />
-          <YearView
-            bucket={bucket}
-            events={shownListEvents}
-            areaNote={zoomedIn ? 'in the area you’re viewing' : null}
-            onOpenEvent={openEvent}
-          />
-        </aside>
+        <aside className="side-panel">{panelContents}</aside>
+
+        <BottomSheet
+          summary={`${shownListEvents.length} ${
+            shownListEvents.length === 1 ? 'event' : 'events'
+          } · ${bucket.label}`}
+        >
+          {panelContents}
+        </BottomSheet>
       </div>
 
       <TimeSlider
@@ -549,6 +568,21 @@ export default function App() {
             animateToYear(y);
           }}
           onClose={() => setSelectedEra(null)}
+        />
+      )}
+
+      {showOnThisDay && (
+        <OnThisDay
+          dataset={dataset}
+          onTravel={(ev) => {
+            setShowOnThisDay(false);
+            travelTo({
+              year: ev.year,
+              center: ev.lon !== undefined && ev.lat !== undefined ? [ev.lon, ev.lat] : undefined,
+              zoom: 5,
+            });
+          }}
+          onClose={() => setShowOnThisDay(false)}
         />
       )}
 
