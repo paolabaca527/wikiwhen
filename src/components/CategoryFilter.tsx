@@ -6,9 +6,18 @@ interface Props {
   counts: Map<CategoryId, number>;
   onToggle: (id: CategoryId) => void;
   onClear: () => void;
+  includeUndated: boolean;
+  onToggleUndated: () => void;
 }
 
-export function CategoryFilter({ active, counts, onToggle, onClear }: Props) {
+export function CategoryFilter({
+  active,
+  counts,
+  onToggle,
+  onClear,
+  includeUndated,
+  onToggleUndated,
+}: Props) {
   return (
     <div className="cat-filter">
       {CATEGORIES.map((cat) => {
@@ -30,6 +39,16 @@ export function CategoryFilter({ active, counts, onToggle, onClear }: Props) {
           </button>
         );
       })}
+      <button
+        className={`cat-chip undated${includeUndated ? ' on' : ''}`}
+        style={{ ['--cat-color' as string]: '#94a3b8' }}
+        aria-pressed={includeUndated}
+        title="Also show geotagged places Wikidata gives no date for — they may not have existed in this year"
+        onClick={onToggleUndated}
+      >
+        <span className="cat-dot" aria-hidden />
+        Undated places
+      </button>
       {active !== null && (
         <button className="cat-clear" onClick={onClear}>
           Show all

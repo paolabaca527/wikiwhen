@@ -50,9 +50,19 @@ export function DetailSheet({ event, initialSummary, onClose }: Props) {
         )}
         <div className="sheet-body">
           <div className="sheet-date">
-            {event.dateType === 'start' ? 'Began ' : event.dateType === 'since' ? 'Established ' : ''}
-            {dayMonth ? `${dayMonth}, ` : ''}
-            {formatYear(event.year)}
+            {event.dateType === 'unknown' ? (
+              'Wikidata gives no date for this place'
+            ) : (
+              <>
+                {event.dateType === 'start'
+                  ? 'Began '
+                  : event.dateType === 'since'
+                    ? 'Established '
+                    : ''}
+                {dayMonth ? `${dayMonth}, ` : ''}
+                {formatYear(event.year)}
+              </>
+            )}
           </div>
           <h2>{event.label}</h2>
           {event.desc && <p className="sheet-desc">{event.desc}</p>}

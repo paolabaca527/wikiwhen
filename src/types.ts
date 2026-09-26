@@ -13,7 +13,7 @@ export interface HistoricalEvent {
    * (P580); "since" = a place/institution founded on this date (P571) that
    * existed through the viewed time window
    */
-  dateType: 'point' | 'start' | 'since';
+  dateType: 'point' | 'start' | 'since' | 'unknown';
   sitelinks: number;
   /** English Wikipedia article title */
   title: string;

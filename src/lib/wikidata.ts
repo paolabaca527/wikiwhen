@@ -74,7 +74,9 @@ interface SparqlBinding {
 
 function parseBindings(
   bindings: SparqlBinding[],
-  fixedDateType?: HistoricalEvent['dateType']
+  fixedDateType?: HistoricalEvent['dateType'],
+  /** Year to file undated results under, so they sit in the current window. */
+  fallbackYear?: number
 ): HistoricalEvent[] {
   const byId = new Map<string, HistoricalEvent>();
   for (const b of bindings) {
@@ -87,14 +89,14 @@ function parseBindings(
       if (existing.cat === 'other') existing.cat = categorize(clsLabel);
       continue;
     }
-    const year = parseYear(b.date!.value);
+    const year = b.date ? parseYear(b.date.value) : (fallbackYear ?? null);
     if (year === null) continue;
     byId.set(id, {
       id,
       label: b.label!.value,
       desc: (b.desc?.value ?? '').slice(0, 200),
       year,
-      date: b.date!.value.slice(0, 10),
+      date: b.date ? b.date.value.slice(0, 10) : '',
       dateType: fixedDateType ?? (b.dateType!.value as HistoricalEvent['dateType']),
       sitelinks: parseInt(b.s!.value, 10),
       title: b.title!.value,
@@ -130,7 +132,15 @@ SELECT ?item ?label ?desc ?date ?s ?title ?lat ?lon ?clsLabel WHERE {
   BIND(geof:latitude(?coord) AS ?lat)
   BIND(geof:longitude(?coord) AS ?lon)
   FILTER(?lat > ${south} && ?lat < ${north} && (${lonFilter}))
-  ?item wdt:P571 ?date .
+  # inception, else official opening, else start time — each fallback only
+  # when the more specific property is absent, so an item yields one row
+  {
+    ?item wdt:P571 ?date .
+  } UNION {
+    ?item wdt:P1619 ?date . FILTER NOT EXISTS { ?item wdt:P571 [] }
+  } UNION {
+    ?item wdt:P580 ?date . FILTER NOT EXISTS { ?item wdt:P571 [] } FILTER NOT EXISTS { ?item wdt:P1619 [] }
+  }
   FILTER(YEAR(?date) <= ${endYear})
   FILTER NOT EXISTS { ?item wdt:P576 ?dis . FILTER(YEAR(?dis) < ${startYear}) }
   ?item wikibase:sitelinks ?s .
@@ -143,7 +153,46 @@ SELECT ?item ?label ?desc ?date ?s ?title ?lat ?lon ?clsLabel WHERE {
   MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
 }
 ORDER BY DESC(?s)
-LIMIT 300`;
+LIMIT 600`;
+}
+
+/**
+ * Geotagged articles carrying no date at all — about a third of what
+ * Wikipedia's own Places layer shows. Opt-in, because we cannot know whether
+ * an undated thing existed in the year being viewed; results are labelled
+ * "date unknown" rather than pretending to be period-accurate.
+ */
+function buildUndatedQuery({ west, south, east, north }: AreaQuery): string {
+  const excluded = EXCLUDED_CLASSES.map((q) => `wd:${q}`).join(' ');
+  const lonFilter =
+    west <= east ? `?lon > ${west} && ?lon < ${east}` : `(?lon > ${west} || ?lon < ${east})`;
+  return `
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?label ?desc ?s ?title ?lat ?lon ?clsLabel WHERE {
+  ?item wdt:P625 ?coord .
+  BIND(geof:latitude(?coord) AS ?lat)
+  BIND(geof:longitude(?coord) AS ?lon)
+  FILTER(?lat > ${south} && ?lat < ${north} && (${lonFilter}))
+  FILTER NOT EXISTS { ?item wdt:P571 [] }
+  FILTER NOT EXISTS { ?item wdt:P1619 [] }
+  FILTER NOT EXISTS { ?item wdt:P580 [] }
+  FILTER NOT EXISTS { ?item wdt:P585 [] }
+  ?item wikibase:sitelinks ?s .
+  ?article schema:about ?item ;
+           schema:isPartOf <https://en.wikipedia.org/> ;
+           schema:name ?title .
+  ?item rdfs:label ?label . FILTER(LANG(?label) = "en")
+  OPTIONAL { ?item schema:description ?desc . FILTER(LANG(?desc) = "en") }
+  OPTIONAL { ?item wdt:P31 ?cls . ?cls rdfs:label ?clsLabel . FILTER(LANG(?clsLabel) = "en") }
+  MINUS { VALUES ?bad { ${excluded} } ?item wdt:P31 ?bad . }
+}
+ORDER BY DESC(?s)
+LIMIT 400`;
 }
 
 const cache = new Map<string, Promise<HistoricalEvent[]>>();
@@ -157,7 +206,8 @@ function cacheKey(q: AreaQuery): string {
 function runCached(
   key: string,
   sparql: string,
-  fixedDateType?: HistoricalEvent['dateType']
+  fixedDateType?: HistoricalEvent['dateType'],
+  fallbackYear?: number
 ): Promise<HistoricalEvent[]> {
   const cached = cache.get(key);
   if (cached) return cached;
@@ -171,7 +221,7 @@ function runCached(
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      return parseBindings(json.results.bindings, fixedDateType);
+      return parseBindings(json.results.bindings, fixedDateType, fallbackYear);
     } catch {
       cache.delete(key);
       return [];
@@ -197,4 +247,9 @@ export function fetchAreaEvents(query: AreaQuery): Promise<HistoricalEvent[]> {
  */
 export function fetchAreaPlaces(query: AreaQuery): Promise<HistoricalEvent[]> {
   return runCached('pl|' + cacheKey(query), buildPlacesQuery(query), 'since');
+}
+
+/** Geotagged articles with no date, filed under the current window. */
+export function fetchAreaUndated(query: AreaQuery): Promise<HistoricalEvent[]> {
+  return runCached('un|' + cacheKey(query), buildUndatedQuery(query), 'unknown', query.startYear);
 }

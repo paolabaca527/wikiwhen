@@ -16,7 +16,7 @@ import { EraDetail } from './components/EraDetail';
 import { DetailSheet } from './components/DetailSheet';
 import type { FeatureCollection } from 'geojson';
 import { MapView, type MapFocus, type MapViewport } from './components/MapView';
-import { fetchAreaEvents, fetchAreaPlaces } from './lib/wikidata';
+import { fetchAreaEvents, fetchAreaPlaces, fetchAreaUndated } from './lib/wikidata';
 import { fetchBorders } from './lib/borders';
 import { SearchBox } from './components/SearchBox';
 import { fetchEntityTarget, type SearchHit } from './lib/search';
@@ -56,6 +56,7 @@ export default function App() {
   // null = no filter at all, which is different from "every chip ticked"
   const [activeCats, setActiveCats] = useState<Set<CategoryId> | null>(null);
   const [showOnThisDay, setShowOnThisDay] = useState(false);
+  const [includeUndated, setIncludeUndated] = useState(false);
   const [view, setView] = useState<MapViewport | null>(null);
   const [areaEvents, setAreaEvents] = useState<HistoricalEvent[]>([]);
   const [areaBusy, setAreaBusy] = useState(false);
@@ -148,14 +149,19 @@ export default function App() {
     if (!view || !bucket) return;
     const seq = ++placesSeqRef.current;
     setPlacesBusy(true);
-    fetchAreaPlaces({
+    const box = {
       west: view.west,
       south: view.south,
       east: view.east,
       north: view.north,
       startYear: bucket.start,
       endYear: bucket.end,
-    }).then((places) => {
+    };
+    Promise.all([
+      fetchAreaPlaces(box),
+      includeUndated ? fetchAreaUndated(box) : Promise.resolve([]),
+    ]).then(([dated, undated]) => {
+      const places = [...dated, ...undated];
       if (placesSeqRef.current === seq) {
         // Merge with previous searches so panning + re-searching accumulates
         setAreaPlaces((prev) => {
@@ -166,7 +172,7 @@ export default function App() {
         setPlacesBusy(false);
       }
     });
-  }, [view, bucket]);
+  }, [view, bucket, includeUndated]);
 
   const mapEvents = useMemo(() => {
     const located = bucketEvents.filter((ev) => ev.lon !== undefined);
@@ -176,6 +182,12 @@ export default function App() {
     for (const ev of areaPlaces) if (!byId.has(ev.id)) byId.set(ev.id, ev);
     return [...byId.values()].sort((a, b) => b.sitelinks - a.sitelinks);
   }, [bucketEvents, areaEvents, areaPlaces]);
+
+  useEffect(() => {
+    if (!includeUndated) {
+      setAreaPlaces((prev) => prev.filter((p) => p.dateType !== 'unknown'));
+    }
+  }, [includeUndated]);
 
   const catFilter = useCallback(
     (ev: HistoricalEvent) => activeCats === null || activeCats.has(ev.cat ?? 'other'),
@@ -470,6 +482,8 @@ export default function App() {
         counts={catCounts}
         onToggle={toggleCat}
         onClear={() => setActiveCats(null)}
+        includeUndated={includeUndated}
+        onToggleUndated={() => setIncludeUndated((u) => !u)}
       />
       <YearView
         bucket={bucket}

@@ -72,6 +72,8 @@ interface Props {
 
 /** Warm brown for "since" markers — places that existed during the window. */
 const PLACE_COLOR = '#8d6748';
+/** Slate for places with no date — present, but not claimed to be of this year. */
+const UNDATED_COLOR = '#94a3b8';
 
 /**
  * Places keep their own colour; events take their category's, falling back to
@@ -81,7 +83,14 @@ function circleColor(accent: string): unknown {
   const byCat: unknown[] = ['match', ['get', 'cat']];
   for (const cat of CATEGORIES) byCat.push(cat.id, CATEGORY_COLOR[cat.id]);
   byCat.push(accent);
-  return ['case', ['==', ['get', 'dateType'], 'since'], PLACE_COLOR, byCat];
+  return [
+    'case',
+    ['==', ['get', 'dateType'], 'unknown'],
+    UNDATED_COLOR,
+    ['==', ['get', 'dateType'], 'since'],
+    PLACE_COLOR,
+    byCat,
+  ];
 }
 
 const BORDER_SOURCE = 'historical-borders';
@@ -292,7 +301,11 @@ export function MapView({
       const cardHtml = (p: HistoricalEvent, thumb?: string, extract?: string) =>
         `${thumb ? `<img class="popup-thumb" src="${esc(thumb)}" alt="">` : ''}` +
         `<strong>${esc(String(p.label))}</strong>` +
-        `<span class="popup-date">${p.dateType === 'since' ? 'est. ' : ''}${formatYear(p.year)}</span>` +
+        `<span class="popup-date">${
+          p.dateType === 'unknown'
+            ? 'date unknown'
+            : `${p.dateType === 'since' ? 'est. ' : ''}${formatYear(p.year)}`
+        }</span>` +
         `${extract ? `<span class="popup-extract">${esc(extract)}</span>` : ''}`;
 
       map.on('mouseenter', CIRCLE_LAYER, (e: MapLayerMouseEvent) => {
